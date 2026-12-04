@@ -1,99 +1,117 @@
+# سامانه فروشگاه آنلاین (Online Shop) — فاز ۲ پروژه اصول طراحی نرم‌افزار
 
-## 🏗️ ساختار پروژه و لایه‌بندی معماری
+پروژه درس **اصول طراحی نرم‌افزار** — دانشکده ریاضی و علوم کامپیوتر، **دانشگاه صنعتی امیرکبیر (پلی‌تکنیک تهران)**  
+**استاد درس:** دکتر هانیه فلاح | **سرتدریسیار:** امیرمحمد ذاکر
+
+---
+
+## 👥 اعضای گروه
+- **شروین رجبی** (`999clone`) — شماره دانشجویی: `40312024`
+- **سجاد ساروخانی** (`sajjadsaroo`) — شماره دانشجویی: `40312026`
+
+---
+
+## 📖 معرفی پروژه
+این پروژه پیاده‌سازی شیءگرای یک سامانه **فروشگاه آنلاین** به زبان **جاوا (Java 17)** و با ابزار ساخت **Maven** است که ۳۶ داستان کاربری (User Story) را در نقش‌های **مهمان (Guest)**، **مشتری (Customer)** و **مدیر سیستم (Admin)** پوشش می‌دهد.
+
+در **فاز ۲**، معماری پروژه با رعایت کامل اصول پنج‌گانه **SOLID** بازطراحی (Refactor) شده، نمودارهای **UML** منطبق بر کد نهایی ترسیم گردیده و ساختار مخزن و مستندات پروژه تکمیل شده است.
+
+---
+
+## 🏗️ ساختار پروژه (پس از Refactor بر اساس SOLID)
 
 ```text
 online-shop/
-├── pom.xml                                  
-├── README.md                                 
+├── .gitignore
+├── pom.xml
+├── README.md
 ├── docs/
-│   ├── DOMAIN_MODEL.md                       # مستند کامل مدل دامنه، تفکیک Entity/VO و نمودار کلاس UML
+│   ├── DOMAIN_MODEL.md
+│   ├── Design-Document-Phase2.html
+│   ├── Design-Document-Phase2.pdf
+│   └── diagrams/
+│       ├── class-diagram.puml / .svg
+│       ├── object-diagram.puml / .svg
+│       ├── activity-diagram.puml / .svg
+│       ├── component-diagram.puml / .svg
+│       ├── deployment-diagram.puml / .svg
+│       └── sequence-diagram.puml / .svg
 └── src/
-    ├── main/
-    │   ├── java/
-    │   │   └── org/example/
-    │   │       ├── Main.java                
-    │   │       ├── cli/                      
-    │   │       │   ├── ConsoleApp.java
-    │   │       │   └── InputHelper.java
-    │   │       ├── model/                   
-    │   │       │   ├── entity/              
-    │   │       │   ├── value/               
-    │   │       │   ├── enums/              
-    │   │       │   └── exception/           
-    │   │       └── service/                
-    │   │           ├── AuthService.java / UserService.java
-    │   │           ├── ProductService.java
-    │   │           ├── CategoryService.java
-    │   │           ├── CartService.java
-    │   │           ├── OrderService.java
-    │   │           ├── PaymentService.java
-    │   │           ├── InventoryService.java
-    │   │           ├── ReviewService.java
-    │   │           └── InMemoryDataStore.java
-    │   └── resources/
-    └── test/
-        └── java/
-            └── org/example/                
-                ├── UserAndAuthServiceTest.java
-                ├── ProductAndCatalogServiceTest.java
-                └── CartOrderPaymentReviewTest.java
+    ├── main/java/org/example/
+    │   ├── Main.java                         # Composition Root (تزریق وابستگی‌ها - DIP)
+    │   ├── cli/                              # لایه واسط کاربری خط فرمان
+    │   │   ├── ConsoleApp.java               # هماهنگ‌کننده منوها (OCP)
+    │   │   ├── MenuHandler.java              # رابط هندلرهای منو (ISP / LSP)
+    │   │   ├── GuestMenuHandler.java         # منوی مهمان (SRP)
+    │   │   ├── CustomerMenuHandler.java      # منوی مشتری (SRP)
+    │   │   ├── AdminMenuHandler.java         # منوی مدیر (SRP)
+    │   │   ├── CatalogBrowserView.java       # نمایش و جستجوی کاتالوگ (SRP)
+    │   │   ├── SessionContext.java           # نگهداری وضعیت نشست کاربر (SRP)
+    │   │   └── InputHelper.java              # اعتبارسنجی ورودی ترمینال
+    │   ├── model/                            # لایه دامنه (مستقل از سایر لایه‌ها)
+    │   │   ├── entity/                       # User, Product, Category, Cart, Order, Review
+    │   │   ├── value/                        # Address, CartItem, OrderItem, PaymentTransaction
+    │   │   ├── enums/                        # UserRole, OrderStatus, PaymentStatus, ProductSortOption
+    │   │   └── exception/                    # DomainException و زیرکلاس‌های دامنه
+    │   ├── repository/                       # رابط‌های مخزن داده (DIP & ISP)
+    │   │   ├── UserRepository.java
+    │   │   ├── CategoryRepository.java
+    │   │   ├── ProductRepository.java
+    │   │   ├── CartRepository.java
+    │   │   ├── OrderRepository.java
+    │   │   ├── ReviewRepository.java
+    │   │   └── inmemory/                     # پیاده‌سازی درون‌حافظه‌ای + SampleDataSeeder
+    │   └── service/                          # لایه سرویس و منطق کاربردی
+    │       ├── UserService.java
+    │       ├── CategoryService.java
+    │       ├── ProductService.java
+    │       ├── CartService.java
+    │       ├── OrderService.java
+    │       ├── PaymentService.java
+    │       ├── InventoryService.java
+    │       ├── ReviewService.java
+    │       ├── security/                     # PasswordHasher, Sha256PasswordHasher (SRP & DIP)
+    │       ├── payment/                      # PaymentGateway, SimulatedPaymentGateway (OCP & DIP)
+    │       ├── rating/                       # ProductRatingProvider (ISP)
+    │       └── sorting/                      # ProductSortStrategy, Factory و استراتژی‌ها (OCP & LSP)
+    └── test/java/org/example/
+        ├── UserAndAuthServiceTest.java
+        ├── ProductAndCatalogServiceTest.java
+        ├── CartOrderPaymentReviewTest.java
+        └── SolidArchitectureTest.java
 ```
 
 ---
 
-## 🚀 راهنمای گام‌به‌گام اجرا
+## 🚀 راهنمای اجرا و تست
 
-### ۱. اجرای مستقیم از طریق خط فرمان (CLI / Terminal)
-
-برای اجرای تست‌های خودکار:
+### ۱. اجرای تست‌های واحد (Unit Tests)
 ```bash
 mvn test
 ```
-*(نتیجه: اجرای ۲۵ تست واحد با موفقیت ۱۰۰٪ و بدون خطا)*
+*(شامل ۲۹ تست واحد جامع برای پوشش تمام داستان‌های کاربری و اصول SOLID)*
 
-برای کامپایل و اجرای برنامه تعاملی کنسول:
+### ۲. اجرای برنامه در خط فرمان
 ```bash
 mvn compile exec:java
 ```
-
-همچنین می‌توانید با دستور مستقیم جاوا اجرا کنید:
+یا ساخت فایل JAR و اجرای آن:
 ```bash
 mvn package
 java -jar target/online-shop-1.0.0.jar
 ```
-یا از کلاس کامپایل‌شده:
-```bash
-java -cp target/classes org.example.Main
-```
+
+### ۳. حساب‌های کاربری پیش‌فرض
+| نقش | ایمیل | رمز عبور |
+|---|---|---|
+| **مدیر (Admin)** | `admin@shop.com` | `admin123` |
+| **مشتری (Customer)** | `customer@shop.com` | `user123` |
+| **مهمان (Guest)** | بدون نیاز به ورود | — |
 
 ---
 
-### ۲. اجرا در محیط IntelliJ IDEA
-
-1. نرم‌افزار **IntelliJ IDEA** را باز کنید.
-2. گزینه **Open** را انتخاب کرده و پوشه `online-shop` را برگزینید.
-3. اینتلیجی به صورت خودکار پروژه را به عنوان یک پروژه Maven شناسایی کرده و وابستگی‌ها را لود می‌کند.
-4. اطمینان حاصل کنید که در بخش `Project Structure -> Project SDK` نگارش Java 17 یا بالاتر انتخاب شده است.
-5. برای اجرای برنامه: روی فایل `src/main/java/org/example/Main.java` کلیک راست کرده و گزینه **Run 'Main.main()'** را بزنید.
-6. برای اجرای تست‌ها: روی پوشه `src/test/java` کلیک راست کرده و **Run 'All Tests'** را انتخاب فرمایید.
-
----
-
-## 🔑 اطلاعات حساب‌های کاربری تستی پیش‌فرض (Mock Data)
-
-سامانه به همراه داده‌های اولیه استاندارد جهت تست سریع اجرا می‌شود:
-
-| نقش | ایمیل ورود | رمز عبور | دسترسی‌ها |
-|---|---|---|---|
-| **مدیر سیستم (Admin)** | `admin@shop.com` | `admin123` | مشاهده انبار، تغییر موجودی، تعریف کالا، ویرایش، غیرفعال‌سازی، نظارت سفارش‌ها |
-| **مشتری (Customer)** | `customer@shop.com` | `user123` | سبد خرید، نهایی‌سازی سفارش، پرداخت درگاه، مشاهده سفارش‌ها، ثبت نظر و امتیاز |
-| **مهمان (Guest)** | *(بدون نیاز به ورود)* | — | مرور کاتالوگ کالا، جستجو، فیلتر، مرتب‌سازی، مشاهده دسته‌بندی‌ها، ثبت‌نام |
-
----
-
-## 📊 ویژگی‌های کلیدی منطبق با قوانین دامنه
-
-- **رمزنگاری امن پسورد:** رمزهای عبور با الگوریتم SHA-256 هش شده و در سیستم ذخیره می‌شوند و هرگز در هیچ نمایی به صورت خام نشان داده نمی‌شوند.
-- **اعتبارسنجی یکپارچه:** تمامی ۳۶ داستان کاربری شامل کنترل طول جستجو (<= 100 کاراکتر)، کنترل امتیاز (۱ تا ۵ ستاره)، ممانعت از منفی شدن موجودی کالا در انبار، محاسبه انحصاری مبالغ توسط سیستم، و جلوگیری از پرداخت مجدد سفارش پرداخت‌شده، به صورت دقیق پیاده‌سازی شده‌اند.
-- **حفظ حریم خصوصی:** در بخش نظرات کاربران و اطلاعات تراکنش پرداخت مدیر، اطلاعات حساس هویتی به صورت خودکار ماسک می‌شوند (مانند `س***و` یا `****1234`).
-- **پوشش تست ۱۰۰٪:** ۲۵ آزمون جامع تمامی سناریوهای نرمال و حالت‌های خطا/استثنا را بررسی می‌کنند.
+## 🌿 استراتژی Git و مدیریت شاخه‌ها
+- `main`: نسخه نهایی و پایدار پروژه
+- `develop`: شاخه اصلی یکپارچه‌سازی تغییرات گروه
+- `999clone` / `sajjadsaroo`: شاخه‌های شخصی اعضای گروه
+- `feature/*`: شاخه‌های قابلیت ایجادشده از شاخه شخصی و ادغام‌شده از طریق Pull Request
