@@ -3,6 +3,7 @@ package org.example.service;
 import org.example.model.entity.Category;
 import org.example.model.exception.NotFoundException;
 import org.example.model.exception.ValidationException;
+import org.example.repository.CategoryRepository;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -11,10 +12,10 @@ import java.util.List;
  * Service managing categories according to User Stories 13 and 14.
  */
 public class CategoryService {
-    private final InMemoryDataStore dataStore;
+    private final CategoryRepository categoryRepository;
 
-    public CategoryService(InMemoryDataStore dataStore) {
-        this.dataStore = dataStore;
+    public CategoryService(CategoryRepository categoryRepository) {
+        this.categoryRepository = categoryRepository;
     }
 
     /**
@@ -22,7 +23,7 @@ public class CategoryService {
      */
     public List<Category> getActiveCategories() {
         List<Category> result = new ArrayList<>();
-        for (Category cat : dataStore.getCategories().values()) {
+        for (Category cat : categoryRepository.findAll()) {
             if (cat.isActive() && cat.getName() != null && !cat.getName().isBlank()) {
                 result.add(cat);
             }
@@ -31,11 +32,8 @@ public class CategoryService {
     }
 
     public Category getCategoryById(String categoryId) {
-        Category cat = dataStore.getCategories().get(categoryId);
-        if (cat == null) {
-            throw new NotFoundException("دسته‌بندی مورد نظر با شناسه '" + categoryId + "' یافت نشد.");
-        }
-        return cat;
+        return categoryRepository.findById(categoryId)
+                .orElseThrow(() -> new NotFoundException("دسته‌بندی مورد نظر با شناسه '" + categoryId + "' یافت نشد."));
     }
 
     public Category createCategory(String name, String description) {
@@ -43,11 +41,11 @@ public class CategoryService {
             throw new ValidationException("نام دسته‌بندی نمی‌تواند خالی باشد.");
         }
         Category category = new Category(name, description);
-        dataStore.getCategories().put(category.getId(), category);
+        categoryRepository.save(category);
         return category;
     }
 
     public boolean categoryExists(String categoryId) {
-        return dataStore.getCategories().containsKey(categoryId);
+        return categoryRepository.existsById(categoryId);
     }
 }

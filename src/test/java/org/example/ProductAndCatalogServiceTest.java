@@ -6,10 +6,11 @@ import org.example.model.enums.ProductSortOption;
 import org.example.model.exception.BusinessRuleException;
 import org.example.model.exception.NotFoundException;
 import org.example.model.exception.ValidationException;
-import org.example.service.CategoryService;
-import org.example.service.InMemoryDataStore;
-import org.example.service.InventoryService;
-import org.example.service.ProductService;
+import org.example.repository.*;
+import org.example.repository.inmemory.*;
+import org.example.service.*;
+import org.example.service.security.Sha256PasswordHasher;
+import org.example.service.sorting.ProductSortStrategyFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,17 +25,26 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class ProductAndCatalogServiceTest {
 
-    private InMemoryDataStore dataStore;
     private ProductService productService;
     private CategoryService categoryService;
     private InventoryService inventoryService;
 
     @BeforeEach
     void setUp() {
-        dataStore = new InMemoryDataStore();
-        productService = new ProductService(dataStore);
-        categoryService = new CategoryService(dataStore);
-        inventoryService = new InventoryService(productService);
+        var passwordHasher = new Sha256PasswordHasher();
+        UserRepository userRepo = new InMemoryUserRepository();
+        CategoryRepository catRepo = new InMemoryCategoryRepository();
+        ProductRepository prodRepo = new InMemoryProductRepository();
+        OrderRepository orderRepo = new InMemoryOrderRepository();
+        ReviewRepository reviewRepo = new InMemoryReviewRepository();
+
+        new SampleDataSeeder(catRepo, userRepo, prodRepo, orderRepo, reviewRepo, passwordHasher).seed();
+
+        UserService userService = new UserService(userRepo, passwordHasher);
+        ReviewService reviewService = new ReviewService(reviewRepo, orderRepo, prodRepo, userService);
+        productService = new ProductService(prodRepo, catRepo, reviewService, ProductSortStrategyFactory.createDefault(reviewService));
+        categoryService = new CategoryService(catRepo);
+        inventoryService = new InventoryService(prodRepo);
     }
 
     @Test
