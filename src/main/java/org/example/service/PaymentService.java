@@ -5,77 +5,68 @@ import org.example.model.entity.Product;
 import org.example.model.enums.OrderStatus;
 import org.example.model.enums.PaymentStatus;
 import org.example.model.exception.BusinessRuleException;
-import org.example.model.exception.ValidationException;
+import org.example.model.exception.NotFoundException;
 import org.example.model.value.OrderItem;
 import org.example.model.value.PaymentTransaction;
-
-import java.util.UUID;
+import org.example.repository.ProductRepository;
+import org.example.service.payment.PaymentGateway;
 
 /**
- * Service managing payment processing, gateway simulation, and payment confirmation
+ * Service managing payment processing, gateway delegation, and payment confirmation
  * (User Stories 23, 24, 25).
  */
 public class PaymentService {
-    private final InMemoryDataStore dataStore;
     private final OrderService orderService;
-    private final ProductService productService;
+    private final ProductRepository productRepository;
+    private final PaymentGateway paymentGateway;
 
-    public PaymentService(InMemoryDataStore dataStore, OrderService orderService, ProductService productService) {
-        this.dataStore = dataStore;
+    public PaymentService(OrderService orderService,
+                          ProductRepository productRepository,
+                          PaymentGateway paymentGateway) {
         this.orderService = orderService;
-        this.productService = productService;
+        this.productRepository = productRepository;
+        this.paymentGateway = paymentGateway;
     }
 
     /**
-     * User Story 23 & 25: Process payment for an order.
-     * Simulated gateway transaction. If simulateSuccess is false, triggers User Story 24 (failed payment).
+     * User Story 23 & 25: Process payment for an order via {@link PaymentGateway}.
      */
     public PaymentTransaction processPayment(String userId, String orderId, boolean simulateSuccess) {
         Order order = orderService.getOrderDetails(userId, orderId);
 
-        // US 23: A paid order cannot be paid again
         if (order.getStatus() == OrderStatus.PAID) {
             throw new BusinessRuleException("این سفارش قبلاً پرداخت شده است و پرداخت مجدد آن امکان‌پذیر نیست.");
         }
-
-        // Check if order is in payable state (PENDING_PAYMENT or FAILED_PAYMENT)
         if (!order.canBePaid()) {
             throw new BusinessRuleException("این سفارش در وضعیت قابل پرداخت قرار ندارد (وضعیت فعلی: " +
                     order.getStatus().getPersianLabel() + ").");
         }
 
-        double exactOrderAmount = order.getTotalAmount();
-
         if (simulateSuccess) {
-            // Check stock availability again before final deduction
             for (OrderItem item : order.getItems()) {
-                Product product = productService.getProductById(item.getProductId());
+                Product product = productRepository.findById(item.getProductId())
+                        .orElseThrow(() -> new NotFoundException("محصول '" + item.getProductId() + "' یافت نشد."));
                 if (product.getStock() < item.getQuantity()) {
                     throw new BusinessRuleException("موجودی محصول '" + product.getName() +
                             "' به پایان رسیده است و پرداخت امکان‌پذیر نیست.");
                 }
             }
-
-            // Deduct stock upon successful payment
-            for (OrderItem item : order.getItems()) {
-                Product product = productService.getProductById(item.getProductId());
-                product.decreaseStock(item.getQuantity());
-            }
-
-            // Create successful transaction (US 25: Gateway reference, exact matching amount)
-            String gatewayRef = "GW-TRX-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-            PaymentTransaction transaction = PaymentTransaction.createSuccess(exactOrderAmount, gatewayRef);
-
-            // Verify and confirm payment (US 25)
-            order.markPaid(transaction);
-            return transaction;
-        } else {
-            // US 24: Payment failed
-            PaymentTransaction failedTransaction = PaymentTransaction.createFailure(
-                    exactOrderAmount, "موجودی حساب کافی نیست یا خطای ارتباط با بانک.");
-            order.markPaymentFailed(failedTransaction);
-            return failedTransaction;
         }
+
+        PaymentTransaction transaction = paymentGateway.charge(order, simulateSuccess);
+
+        if (transaction.getStatus() == PaymentStatus.SUCCESS) {
+            for (OrderItem item : order.getItems()) {
+                Product product = productRepository.findById(item.getProductId())
+                        .orElseThrow(() -> new NotFoundException("محصول '" + item.getProductId() + "' یافت نشد."));
+                product.decreaseStock(item.getQuantity());
+                productRepository.save(product);
+            }
+            order.markPaid(transaction);
+        } else {
+            order.markPaymentFailed(transaction);
+        }
+        return transaction;
     }
 
     /**

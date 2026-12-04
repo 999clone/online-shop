@@ -6,8 +6,11 @@ import org.example.model.exception.BusinessRuleException;
 import org.example.model.exception.NotFoundException;
 import org.example.model.exception.ValidationException;
 import org.example.model.value.Address;
-import org.example.service.InMemoryDataStore;
+import org.example.repository.*;
+import org.example.repository.inmemory.*;
 import org.example.service.UserService;
+import org.example.service.security.PasswordHasher;
+import org.example.service.security.Sha256PasswordHasher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,12 +23,20 @@ import static org.junit.jupiter.api.Assertions.*;
 public class UserAndAuthServiceTest {
 
     private UserService userService;
-    private InMemoryDataStore dataStore;
 
     @BeforeEach
     void setUp() {
-        dataStore = new InMemoryDataStore();
-        userService = new UserService(dataStore);
+        PasswordHasher passwordHasher = new Sha256PasswordHasher();
+        UserRepository userRepository = new InMemoryUserRepository();
+        new SampleDataSeeder(
+                new InMemoryCategoryRepository(),
+                userRepository,
+                new InMemoryProductRepository(),
+                new InMemoryOrderRepository(),
+                new InMemoryReviewRepository(),
+                passwordHasher
+        ).seed();
+        userService = new UserService(userRepository, passwordHasher);
     }
 
     @Test

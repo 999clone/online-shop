@@ -7,7 +7,12 @@ import org.example.model.exception.BusinessRuleException;
 import org.example.model.exception.ValidationException;
 import org.example.model.value.Address;
 import org.example.model.value.PaymentTransaction;
+import org.example.repository.*;
+import org.example.repository.inmemory.*;
 import org.example.service.*;
+import org.example.service.payment.SimulatedPaymentGateway;
+import org.example.service.security.Sha256PasswordHasher;
+import org.example.service.sorting.ProductSortStrategyFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,7 +27,6 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class CartOrderPaymentReviewTest {
 
-    private InMemoryDataStore dataStore;
     private UserService userService;
     private ProductService productService;
     private CartService cartService;
@@ -34,14 +38,22 @@ public class CartOrderPaymentReviewTest {
 
     @BeforeEach
     void setUp() {
-        dataStore = new InMemoryDataStore();
-        userService = new UserService(dataStore);
-        productService = new ProductService(dataStore);
-        CategoryService categoryService = new CategoryService(dataStore);
-        cartService = new CartService(dataStore, productService);
-        orderService = new OrderService(dataStore, cartService, productService, userService);
-        paymentService = new PaymentService(dataStore, orderService, productService);
-        reviewService = new ReviewService(dataStore, productService, userService);
+        var passwordHasher = new Sha256PasswordHasher();
+        UserRepository userRepo = new InMemoryUserRepository();
+        CategoryRepository catRepo = new InMemoryCategoryRepository();
+        ProductRepository prodRepo = new InMemoryProductRepository();
+        CartRepository cartRepo = new InMemoryCartRepository();
+        OrderRepository orderRepo = new InMemoryOrderRepository();
+        ReviewRepository reviewRepo = new InMemoryReviewRepository();
+
+        new SampleDataSeeder(catRepo, userRepo, prodRepo, orderRepo, reviewRepo, passwordHasher).seed();
+
+        userService = new UserService(userRepo, passwordHasher);
+        reviewService = new ReviewService(reviewRepo, orderRepo, prodRepo, userService);
+        productService = new ProductService(prodRepo, catRepo, reviewService, ProductSortStrategyFactory.createDefault(reviewService));
+        cartService = new CartService(cartRepo, prodRepo);
+        orderService = new OrderService(orderRepo, cartService, prodRepo, userService);
+        paymentService = new PaymentService(orderService, prodRepo, new SimulatedPaymentGateway());
     }
 
     @Test
