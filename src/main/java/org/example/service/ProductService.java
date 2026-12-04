@@ -1,14 +1,16 @@
 package org.example.service;
 
-import org.example.model.entity.Category;
 import org.example.model.entity.Product;
-import org.example.model.entity.Review;
 import org.example.model.enums.ProductSortOption;
-import org.example.model.exception.BusinessRuleException;
 import org.example.model.exception.NotFoundException;
 import org.example.model.exception.ValidationException;
+import org.example.repository.CategoryRepository;
+import org.example.repository.ProductRepository;
+import org.example.service.rating.ProductRatingProvider;
+import org.example.service.sorting.ProductSortStrategyFactory;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.stream.Collectors;
 
 /**
@@ -16,17 +18,26 @@ import java.util.stream.Collectors;
  * (User Stories 8, 9, 10, 11, 12, 14, 33, 34, 35).
  */
 public class ProductService {
-    private final InMemoryDataStore dataStore;
+    private final ProductRepository productRepository;
+    private final CategoryRepository categoryRepository;
+    private final ProductRatingProvider ratingProvider;
+    private final ProductSortStrategyFactory sortStrategyFactory;
 
-    public ProductService(InMemoryDataStore dataStore) {
-        this.dataStore = dataStore;
+    public ProductService(ProductRepository productRepository,
+                          CategoryRepository categoryRepository,
+                          ProductRatingProvider ratingProvider,
+                          ProductSortStrategyFactory sortStrategyFactory) {
+        this.productRepository = productRepository;
+        this.categoryRepository = categoryRepository;
+        this.ratingProvider = ratingProvider;
+        this.sortStrategyFactory = sortStrategyFactory;
     }
 
     /**
      * User Story 8: View all active products.
      */
     public List<Product> getActiveProducts() {
-        return dataStore.getProducts().values().stream()
+        return productRepository.findAll().stream()
                 .filter(Product::isActive)
                 .filter(p -> p.getPrice() >= 0 && p.getStock() >= 0)
                 .collect(Collectors.toList());
@@ -39,11 +50,8 @@ public class ProductService {
         if (productId == null || productId.isBlank()) {
             throw new ValidationException("شناسه محصول الزامی است.");
         }
-        Product product = dataStore.getProducts().get(productId);
-        if (product == null) {
-            throw new NotFoundException("محصول مورد نظر با شناسه '" + productId + "' در سیستم وجود ندارد.");
-        }
-        return product;
+        return productRepository.findById(productId)
+                .orElseThrow(() -> new NotFoundException("محصول مورد نظر با شناسه '" + productId + "' در سیستم وجود ندارد."));
     }
 
     /**
@@ -70,7 +78,6 @@ public class ProductService {
      */
     public List<Product> filterProducts(String categoryId, Double minPrice, Double maxPrice,
                                         String brand, Integer minRating, Boolean inStockOnly) {
-        // Validate price bounds
         if (minPrice != null && minPrice < 0) {
             throw new ValidationException("حداقل قیمت نباید منفی باشد.");
         }
@@ -80,18 +87,11 @@ public class ProductService {
         if (minPrice != null && maxPrice != null && minPrice > maxPrice) {
             throw new ValidationException("حداقل قیمت نباید بیشتر از حداکثر قیمت باشد.");
         }
-
-        // Validate rating bound
         if (minRating != null && (minRating < 1 || minRating > 5)) {
             throw new ValidationException("امتیاز فیلتر باید بین ۱ تا ۵ باشد.");
         }
-
-        // Validate category if specified
-        if (categoryId != null && !categoryId.isBlank()) {
-            Category cat = dataStore.getCategories().get(categoryId);
-            if (cat == null) {
-                throw new NotFoundException("دسته‌بندی مشخص‌شده وجود ندارد.");
-            }
+        if (categoryId != null && !categoryId.isBlank() && !categoryRepository.existsById(categoryId)) {
+            throw new NotFoundException("دسته‌بندی مشخص‌شده وجود ندارد.");
         }
 
         return getActiveProducts().stream()
@@ -100,38 +100,15 @@ public class ProductService {
                 .filter(p -> maxPrice == null || p.getPrice() <= maxPrice)
                 .filter(p -> brand == null || brand.isBlank() || p.getBrand().equalsIgnoreCase(brand.trim()))
                 .filter(p -> inStockOnly == null || !inStockOnly || p.getStock() > 0)
-                .filter(p -> minRating == null || getAverageRating(p.getId()) >= minRating)
+                .filter(p -> minRating == null || ratingProvider.getAverageRating(p.getId()) >= minRating)
                 .collect(Collectors.toList());
     }
 
     /**
-     * User Story 12: Sort products according to defined criteria.
+     * User Story 12: Sort products using OCP-compliant strategy lookup.
      */
     public List<Product> sortProducts(List<Product> products, ProductSortOption sortOption) {
-        if (sortOption == null) {
-            throw new ValidationException("گزینه مرتب‌سازی نامعتبر است. فقط گزینه‌های مشخص‌شده قابل انتخاب هستند.");
-        }
-
-        List<Product> sortedList = new ArrayList<>(products);
-        switch (sortOption) {
-            case CHEAPEST:
-                sortedList.sort(Comparator.comparingDouble(Product::getPrice));
-                break;
-            case MOST_EXPENSIVE:
-                sortedList.sort(Comparator.comparingDouble(Product::getPrice).reversed());
-                break;
-            case NEWEST:
-                sortedList.sort(Comparator.comparing(Product::getCreatedAt).reversed());
-                break;
-            case HIGHEST_RATING:
-                sortedList.sort(Comparator.comparingDouble((Product p) -> getAverageRating(p.getId())).reversed());
-                break;
-            case POPULAR:
-                // Sorted by number of reviews / popularity
-                sortedList.sort(Comparator.comparingInt((Product p) -> getReviewCount(p.getId())).reversed());
-                break;
-        }
-        return sortedList;
+        return sortStrategyFactory.getStrategy(sortOption).sort(products);
     }
 
     /**
@@ -141,7 +118,7 @@ public class ProductService {
         if (categoryId == null || categoryId.isBlank()) {
             throw new ValidationException("شناسه دسته‌بندی الزامی است.");
         }
-        if (!dataStore.getCategories().containsKey(categoryId)) {
+        if (!categoryRepository.existsById(categoryId)) {
             throw new NotFoundException("دسته‌بندی مورد نظر با شناسه '" + categoryId + "' یافت نشد.");
         }
         return getActiveProducts().stream()
@@ -154,11 +131,11 @@ public class ProductService {
      */
     public Product createProduct(String name, String description, double price, int stock,
                                  String categoryId, String brand) {
-        if (categoryId == null || categoryId.isBlank() || !dataStore.getCategories().containsKey(categoryId)) {
+        if (categoryId == null || categoryId.isBlank() || !categoryRepository.existsById(categoryId)) {
             throw new ValidationException("دسته‌بندی مشخص‌شده برای محصول وجود ندارد یا نامعتبر است.");
         }
         Product newProduct = new Product(name, description, price, stock, categoryId, brand);
-        dataStore.getProducts().put(newProduct.getId(), newProduct);
+        productRepository.save(newProduct);
         return newProduct;
     }
 
@@ -168,10 +145,11 @@ public class ProductService {
     public Product updateProduct(String productId, String name, String description, double price,
                                  int stock, String categoryId, String brand) {
         Product product = getProductById(productId);
-        if (categoryId == null || categoryId.isBlank() || !dataStore.getCategories().containsKey(categoryId)) {
+        if (categoryId == null || categoryId.isBlank() || !categoryRepository.existsById(categoryId)) {
             throw new ValidationException("دسته‌بندی مشخص‌شده برای ویرایش محصول وجود ندارد.");
         }
         product.updateDetails(name, description, price, stock, categoryId, brand);
+        productRepository.save(product);
         return product;
     }
 
@@ -181,31 +159,24 @@ public class ProductService {
     public void deactivateProduct(String productId) {
         Product product = getProductById(productId);
         product.deactivate();
+        productRepository.save(product);
     }
 
     public void activateProduct(String productId) {
         Product product = getProductById(productId);
         product.activate();
+        productRepository.save(product);
     }
 
     public double getAverageRating(String productId) {
-        List<Review> productReviews = dataStore.getReviews().get(productId);
-        if (productReviews == null || productReviews.isEmpty()) {
-            return 0.0;
-        }
-        double sum = 0;
-        for (Review r : productReviews) {
-            sum += r.getRating();
-        }
-        return Math.round((sum / productReviews.size()) * 10.0) / 10.0;
+        return ratingProvider.getAverageRating(productId);
     }
 
     public int getReviewCount(String productId) {
-        List<Review> productReviews = dataStore.getReviews().get(productId);
-        return (productReviews == null) ? 0 : productReviews.size();
+        return ratingProvider.getReviewCount(productId);
     }
 
     public List<Product> getAllProductsForAdmin() {
-        return new ArrayList<>(dataStore.getProducts().values());
+        return new ArrayList<>(productRepository.findAll());
     }
 }

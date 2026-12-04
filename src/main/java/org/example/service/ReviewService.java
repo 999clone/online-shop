@@ -8,22 +8,30 @@ import org.example.model.exception.BusinessRuleException;
 import org.example.model.exception.NotFoundException;
 import org.example.model.exception.ValidationException;
 import org.example.model.value.OrderItem;
+import org.example.repository.OrderRepository;
+import org.example.repository.ProductRepository;
+import org.example.repository.ReviewRepository;
+import org.example.service.rating.ProductRatingProvider;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 /**
  * Service managing reviews and ratings (User Stories 30, 31, 32).
+ * Also implements {@link ProductRatingProvider} to provide rating metrics without coupling.
  */
-public class ReviewService {
-    private final InMemoryDataStore dataStore;
-    private final ProductService productService;
+public class ReviewService implements ProductRatingProvider {
+    private final ReviewRepository reviewRepository;
+    private final OrderRepository orderRepository;
+    private final ProductRepository productRepository;
     private final UserService userService;
 
-    public ReviewService(InMemoryDataStore dataStore, ProductService productService, UserService userService) {
-        this.dataStore = dataStore;
-        this.productService = productService;
+    public ReviewService(ReviewRepository reviewRepository,
+                         OrderRepository orderRepository,
+                         ProductRepository productRepository,
+                         UserService userService) {
+        this.reviewRepository = reviewRepository;
+        this.orderRepository = orderRepository;
+        this.productRepository = productRepository;
         this.userService = userService;
     }
 
@@ -31,7 +39,7 @@ public class ReviewService {
      * Checks whether a customer has purchased a product in a finalized (PAID, PROCESSING, SHIPPED, DELIVERED) order.
      */
     public boolean hasCustomerPurchasedProduct(String userId, String productId) {
-        for (Order order : dataStore.getOrders().values()) {
+        for (Order order : orderRepository.findAll()) {
             if (order.getUserId().equals(userId)) {
                 OrderStatus s = order.getStatus();
                 if (s == OrderStatus.PAID || s == OrderStatus.PROCESSING ||
@@ -51,24 +59,18 @@ public class ReviewService {
      * User Story 30 & 31: Add review and rating.
      */
     public Review addReview(String userId, String productId, String comment, int rating) {
-        // Product existence check
-        productService.getProductById(productId);
-
-        // User authentication & profile
+        ensureProductExists(productId);
         User user = userService.getProfile(userId);
 
-        // US 30 & 31: User must have purchased the product
         if (!hasCustomerPurchasedProduct(userId, productId)) {
             throw new BusinessRuleException("ثبت نظر یا امتیاز تنها برای کاربرانی که این محصول را خریداری کرده‌اند امکان‌پذیر است.");
         }
-
-        // Validate comment
         if (comment == null || comment.isBlank()) {
             throw new ValidationException("متن نظر نباید خالی باشد.");
         }
 
         Review review = new Review(productId, userId, user.getFullName(), comment, rating);
-        dataStore.getReviews().computeIfAbsent(productId, k -> new ArrayList<>()).add(review);
+        reviewRepository.save(review);
         return review;
     }
 
@@ -76,9 +78,7 @@ public class ReviewService {
      * User Story 31: Submit rating only (optional comment).
      */
     public Review submitRatingOnly(String userId, String productId, int rating) {
-        // Product existence check
-        productService.getProductById(productId);
-
+        ensureProductExists(productId);
         User user = userService.getProfile(userId);
 
         if (!hasCustomerPurchasedProduct(userId, productId)) {
@@ -86,7 +86,7 @@ public class ReviewService {
         }
 
         Review review = new Review(productId, userId, user.getFullName(), "", rating);
-        dataStore.getReviews().computeIfAbsent(productId, k -> new ArrayList<>()).add(review);
+        reviewRepository.save(review);
         return review;
     }
 
@@ -94,8 +94,34 @@ public class ReviewService {
      * User Story 32: View reviews for a product. Sensitive user personal details are masked.
      */
     public List<Review> getProductReviews(String productId) {
-        productService.getProductById(productId);
-        List<Review> list = dataStore.getReviews().get(productId);
-        return (list == null) ? Collections.emptyList() : Collections.unmodifiableList(list);
+        ensureProductExists(productId);
+        return reviewRepository.findByProductId(productId);
+    }
+
+    @Override
+    public double getAverageRating(String productId) {
+        List<Review> productReviews = reviewRepository.findByProductId(productId);
+        if (productReviews.isEmpty()) {
+            return 0.0;
+        }
+        double sum = 0;
+        for (Review r : productReviews) {
+            sum += r.getRating();
+        }
+        return Math.round((sum / productReviews.size()) * 10.0) / 10.0;
+    }
+
+    @Override
+    public int getReviewCount(String productId) {
+        return reviewRepository.findByProductId(productId).size();
+    }
+
+    private void ensureProductExists(String productId) {
+        if (productId == null || productId.isBlank()) {
+            throw new ValidationException("شناسه محصول الزامی است.");
+        }
+        if (productRepository.findById(productId).isEmpty()) {
+            throw new NotFoundException("محصول مورد نظر با شناسه '" + productId + "' در سیستم وجود ندارد.");
+        }
     }
 }
