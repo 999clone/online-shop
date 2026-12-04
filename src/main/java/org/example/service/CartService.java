@@ -2,19 +2,21 @@ package org.example.service;
 
 import org.example.model.entity.Cart;
 import org.example.model.entity.Product;
-import org.example.model.exception.BusinessRuleException;
+import org.example.model.exception.NotFoundException;
 import org.example.model.exception.ValidationException;
+import org.example.repository.CartRepository;
+import org.example.repository.ProductRepository;
 
 /**
  * Service managing customer shopping cart operations (User Stories 15 to 19).
  */
 public class CartService {
-    private final InMemoryDataStore dataStore;
-    private final ProductService productService;
+    private final CartRepository cartRepository;
+    private final ProductRepository productRepository;
 
-    public CartService(InMemoryDataStore dataStore, ProductService productService) {
-        this.dataStore = dataStore;
-        this.productService = productService;
+    public CartService(CartRepository cartRepository, ProductRepository productRepository) {
+        this.cartRepository = cartRepository;
+        this.productRepository = productRepository;
     }
 
     /**
@@ -24,7 +26,7 @@ public class CartService {
         if (userId == null || userId.isBlank()) {
             throw new ValidationException("شناسه کاربر برای دسترسی به سبد خرید الزامی است.");
         }
-        return dataStore.getCarts().computeIfAbsent(userId, Cart::new);
+        return cartRepository.getOrCreate(userId);
     }
 
     /**
@@ -32,8 +34,9 @@ public class CartService {
      */
     public void addToCart(String userId, String productId, int quantity) {
         Cart cart = getOrCreateCart(userId);
-        Product product = productService.getProductById(productId);
+        Product product = findProduct(productId);
         cart.addItem(product, quantity);
+        cartRepository.save(cart);
     }
 
     /**
@@ -41,8 +44,9 @@ public class CartService {
      */
     public void updateItemQuantity(String userId, String productId, int newQuantity) {
         Cart cart = getOrCreateCart(userId);
-        Product product = productService.getProductById(productId);
+        Product product = findProduct(productId);
         cart.updateQuantity(productId, newQuantity, product.getStock());
+        cartRepository.save(cart);
     }
 
     /**
@@ -51,6 +55,7 @@ public class CartService {
     public void removeFromCart(String userId, String productId) {
         Cart cart = getOrCreateCart(userId);
         cart.removeItem(productId);
+        cartRepository.save(cart);
     }
 
     /**
@@ -59,5 +64,14 @@ public class CartService {
     public void clearCart(String userId) {
         Cart cart = getOrCreateCart(userId);
         cart.clear();
+        cartRepository.save(cart);
+    }
+
+    private Product findProduct(String productId) {
+        if (productId == null || productId.isBlank()) {
+            throw new ValidationException("شناسه محصول الزامی است.");
+        }
+        return productRepository.findById(productId)
+                .orElseThrow(() -> new NotFoundException("محصول مورد نظر با شناسه '" + productId + "' در سیستم وجود ندارد."));
     }
 }

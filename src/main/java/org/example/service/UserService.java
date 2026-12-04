@@ -6,6 +6,8 @@ import org.example.model.exception.BusinessRuleException;
 import org.example.model.exception.NotFoundException;
 import org.example.model.exception.ValidationException;
 import org.example.model.value.Address;
+import org.example.repository.UserRepository;
+import org.example.service.security.PasswordHasher;
 
 import java.util.List;
 
@@ -13,10 +15,12 @@ import java.util.List;
  * Service managing user authentication, profile, and addresses (User Stories 1 to 7).
  */
 public class UserService {
-    private final InMemoryDataStore dataStore;
+    private final UserRepository userRepository;
+    private final PasswordHasher passwordHasher;
 
-    public UserService(InMemoryDataStore dataStore) {
-        this.dataStore = dataStore;
+    public UserService(UserRepository userRepository, PasswordHasher passwordHasher) {
+        this.userRepository = userRepository;
+        this.passwordHasher = passwordHasher;
     }
 
     /**
@@ -30,8 +34,7 @@ public class UserService {
             throw new ValidationException("کاربر باید حداقل ایمیل یا شماره موبایل وارد کند.");
         }
 
-        // Check uniqueness of email and phoneNumber
-        for (User u : dataStore.getUsers().values()) {
+        for (User u : userRepository.findAll()) {
             if (email != null && !email.isBlank() && email.trim().equalsIgnoreCase(u.getEmail())) {
                 throw new BusinessRuleException("این ایمیل قبلاً در سیستم ثبت شده است.");
             }
@@ -40,9 +43,9 @@ public class UserService {
             }
         }
 
-        String hashedPassword = InMemoryDataStore.hashPassword(password);
+        String hashedPassword = passwordHasher.hash(password);
         User newUser = new User(fullName, email, phoneNumber, hashedPassword, role);
-        dataStore.getUsers().put(newUser.getId(), newUser);
+        userRepository.save(newUser);
         return newUser;
     }
 
@@ -57,24 +60,16 @@ public class UserService {
             throw new ValidationException("رمز عبور نباید خالی باشد.");
         }
 
-        String trimmedContact = contact.trim();
-        String hashedPassword = InMemoryDataStore.hashPassword(password);
+        User user = userRepository.findByContact(contact)
+                .orElseThrow(() -> new NotFoundException("اطلاعات ورود اشتباه است؛ حسابی با این ایمیل یا شماره موبایل یافت نشد."));
 
-        for (User u : dataStore.getUsers().values()) {
-            boolean contactMatches = trimmedContact.equalsIgnoreCase(u.getEmail()) ||
-                    trimmedContact.equals(u.getPhoneNumber());
-            if (contactMatches) {
-                if (!u.isActive()) {
-                    throw new BusinessRuleException("حساب کاربری شما غیرفعال شده است.");
-                }
-                if (u.getPasswordHash().equals(hashedPassword)) {
-                    return u; // Login successful
-                } else {
-                    throw new BusinessRuleException("رمز عبور وارد شده اشتباه است.");
-                }
-            }
+        if (!user.isActive()) {
+            throw new BusinessRuleException("حساب کاربری شما غیرفعال شده است.");
         }
-        throw new NotFoundException("اطلاعات ورود اشتباه است؛ حسابی با این ایمیل یا شماره موبایل یافت نشد.");
+        if (!passwordHasher.matches(password, user.getPasswordHash())) {
+            throw new BusinessRuleException("رمز عبور وارد شده اشتباه است.");
+        }
+        return user;
     }
 
     /**
@@ -88,31 +83,19 @@ public class UserService {
             throw new ValidationException("رمز عبور جدید نباید خالی باشد.");
         }
 
-        String trimmedContact = contact.trim();
-        User foundUser = null;
-        for (User u : dataStore.getUsers().values()) {
-            if (trimmedContact.equalsIgnoreCase(u.getEmail()) || trimmedContact.equals(u.getPhoneNumber())) {
-                foundUser = u;
-                break;
-            }
-        }
+        User foundUser = userRepository.findByContact(contact)
+                .orElseThrow(() -> new NotFoundException("ایمیل یا شماره موبایل در سیستم ثبت نشده است."));
 
-        if (foundUser == null) {
-            throw new NotFoundException("ایمیل یا شماره موبایل در سیستم ثبت نشده است.");
-        }
-
-        foundUser.setPasswordHash(InMemoryDataStore.hashPassword(newPassword));
+        foundUser.setPasswordHash(passwordHasher.hash(newPassword));
+        userRepository.save(foundUser);
     }
 
     /**
      * User Story 5: View profile.
      */
     public User getProfile(String userId) {
-        User user = dataStore.getUsers().get(userId);
-        if (user == null) {
-            throw new NotFoundException("کاربر یافت نشد.");
-        }
-        return user;
+        return userRepository.findById(userId)
+                .orElseThrow(() -> new NotFoundException("کاربر یافت نشد."));
     }
 
     /**
@@ -121,8 +104,7 @@ public class UserService {
     public User updateProfile(String userId, String newFullName, String newEmail, String newPhone) {
         User user = getProfile(userId);
 
-        // Check email/phone uniqueness if changed
-        for (User other : dataStore.getUsers().values()) {
+        for (User other : userRepository.findAll()) {
             if (!other.getId().equals(userId)) {
                 if (newEmail != null && !newEmail.isBlank() && newEmail.trim().equalsIgnoreCase(other.getEmail())) {
                     throw new BusinessRuleException("ایمیل جدید قبلاً توسط کاربر دیگری ثبت شده است.");
@@ -134,6 +116,7 @@ public class UserService {
         }
 
         user.updateProfile(newFullName, newEmail, newPhone);
+        userRepository.save(user);
         return user;
     }
 
@@ -143,6 +126,7 @@ public class UserService {
     public void addAddress(String userId, Address address) {
         User user = getProfile(userId);
         user.addAddress(address);
+        userRepository.save(user);
     }
 
     /**
@@ -151,6 +135,7 @@ public class UserService {
     public void updateAddress(String userId, String addressId, Address updatedAddress) {
         User user = getProfile(userId);
         user.updateAddress(addressId, updatedAddress);
+        userRepository.save(user);
     }
 
     /**
@@ -159,6 +144,7 @@ public class UserService {
     public void removeAddress(String userId, String addressId) {
         User user = getProfile(userId);
         user.removeAddress(addressId);
+        userRepository.save(user);
     }
 
     /**
